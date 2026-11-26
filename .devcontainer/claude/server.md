@@ -15,11 +15,6 @@ The code runs here at full size. I may run experiments myself or ask you to.
 - Stop at the project's checkpoints. When you are blocked, say clearly that you are
   waiting for me and stop: the server may shut itself down when idle.
 
-## Git
-- Start new work from the default branch:
-  `git fetch origin && git switch -c server/<topic> origin/main`.
-- Commit there, never on main. I fetch from this machine over SSH.
-
 ## Disk
 - Before a run that writes checkpoints, check `df -h /workspace`; ask me if the run
   would leave under 20% free.

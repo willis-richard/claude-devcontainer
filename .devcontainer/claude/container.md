@@ -1,7 +1,7 @@
 # Dev container
 
-You run inside a Docker container. It runs on my laptop (CPU build) and on a GPU server
-(CUDA build); which one you are on is in CLAUDE.local.md.
+You run inside a Docker container, on my laptop (CPU build) or on a GPU server (CUDA build).
+CLAUDE.local.md says which, and what you may run here.
 
 ## Network
 - Egress firewall. Allowed: GitHub, Anthropic, npm, conda-forge, PyPI and the hosts in
@@ -30,5 +30,7 @@ You run inside a Docker container. It runs on my laptop (CPU build) and on a GPU
   need a change, tell me what and why.
 
 ## Git and secrets
-- Your commit identity is preset. You cannot push; I fetch your commits from this clone.
+- origin is my clone, mounted read-only at /upstream: `git fetch origin` gets what I have
+  committed. You cannot push; I fetch your commits from this clone.
+- Your commit identity is preset. You have no GitHub token.
 - Tokens are in /run/secrets. Never print, log or commit them.

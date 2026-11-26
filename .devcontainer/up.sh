@@ -4,6 +4,8 @@
 #
 #   ~/repo/<repo>/.devcontainer/up.sh                    # agent "agent": start, or another shell
 #   ~/repo/<repo>/.devcontainer/up.sh agent-2            # a second agent, own clone and container
+#   ~/repo/<repo>/.devcontainer/up.sh --local-only [name] # first run of a local-only project's
+#                                                        # agent: it runs experiments here too
 #   ~/repo/<repo>/.devcontainer/up.sh --rebuild [name]   # after a change to the kit or
 #                                                        # .devcontainer-domains
 #   ~/repo/<repo>/.devcontainer/up.sh --reset-env [name] # rebuild the agent's conda env from scratch
@@ -13,7 +15,8 @@
 #
 # The image is built from your clone. Each agent works in its own clone,
 # ~/workspaces/<repo>/<name>, made here on its first run; your clone fetches it as remote <name>.
-# On the host, only ever fetch from those clones (see README.md).
+# Its origin is your clone's .git, mounted read-only at /upstream, so it fetches what you have
+# committed without a token. On the host, only ever fetch from the agents' clones (README.md).
 #
 # On a host with an NVIDIA GPU the env gets CUDA builds of conda packages. Override with
 # CLAUDE_DEV_CUDA=<version>, or CLAUDE_DEV_CUDA= (empty) for a CPU build.
@@ -24,11 +27,13 @@ REPO=$(basename "$ROOT")
 NAME=agent
 UP_ARGS=()
 RESET_ENV=no
+LOCAL_ONLY=no
 for arg in "$@"; do
   case $arg in
     --rebuild) UP_ARGS=(--remove-existing-container) ;;
     --reset-env) RESET_ENV=yes ;;
-    -*) echo "Usage: up.sh [--rebuild] [--reset-env] [name]" >&2; exit 1 ;;
+    --local-only) LOCAL_ONLY=yes ;;
+    -*) echo "Usage: up.sh [--rebuild] [--reset-env] [--local-only] [name]" >&2; exit 1 ;;
     *) NAME=$arg ;;
   esac
 done
@@ -36,36 +41,35 @@ done
 WS=$HOME/workspaces/$REPO/$NAME
 SECRETS=$HOME/.config/claude-dev
 # devcontainer.json keys mounts and volumes on these, not on the workspace folder's name.
-export CLAUDE_DEV_REPO=$REPO CLAUDE_DEV_NAME=$NAME
+export CLAUDE_DEV_REPO=$REPO CLAUDE_DEV_NAME=$NAME CLAUDE_DEV_ROOT=$ROOT
 
 for f in environment.yml .devcontainer-domains; do
   [ -f "$ROOT/$f" ] || { echo "ERROR: $ROOT has no $f" >&2; exit 1; }
 done
 
 # Host directories the container mounts.
-mkdir -p "$HOME/workspaces/$REPO" "$HOME/data/$REPO" "$SECRETS/shared" "$SECRETS/repos/$REPO"
-chmod 700 "$SECRETS" "$SECRETS/shared" "$SECRETS/repos" "$SECRETS/repos/$REPO"
-[ -s "$SECRETS/repos/$REPO/gh-token" ] || echo "NOTE: no $SECRETS/repos/$REPO/gh-token: git cannot reach GitHub from the container" >&2
+mkdir -p "$HOME/workspaces/$REPO" "$HOME/data/$REPO" "$SECRETS/shared"
+chmod 700 "$SECRETS" "$SECRETS/shared"
 [ -s "$SECRETS/shared/hf-token" ]      || echo "NOTE: no $SECRETS/shared/hf-token: Hugging Face downloads are anonymous" >&2
 [ -s "$SECRETS/shared/netrc" ]         || echo "NOTE: no $SECRETS/shared/netrc: no W&B logging" >&2
 
-# The agent's clone, made once, set up before Claude ever touches it. Origin is GitHub over
-# HTTPS (the container's read-only token); pushing is disabled. A local-only project (your
-# clone has no origin) gives the agent no origin either.
+# The agent's clone, made once, set up before Claude ever touches it. Origin is your clone's
+# .git as the container sees it (devcontainer.json mounts it read-only); pushing is disabled.
+if [ -d "$WS" ] && [ $LOCAL_ONLY = yes ]; then
+  echo "WARNING: --local-only ignored: $WS exists. Its mode is in its CLAUDE.local.md." >&2
+fi
 if [ ! -d "$WS" ]; then
   git clone --no-hardlinks --recurse-submodules "$ROOT" "$WS"
   # A container left over from an earlier clone at this path mounts a deleted directory.
   old=$(docker ps -aq --filter "label=devcontainer.local_folder=$WS")
   [ -z "$old" ] || { echo "Removing stale container for $WS"; docker rm -f $old >/dev/null; }
-  if url=$(git -C "$ROOT" remote get-url origin 2>/dev/null); then
-    url=$(echo "$url" | sed -E 's#^(ssh://)?git@github\.com[:/]#https://github.com/#')
-    git -C "$WS" remote set-url origin "$url"
-    git -C "$WS" remote set-url --push origin DISABLED
-  else
-    git -C "$WS" remote remove origin
-  fi
-  # Instructions for this machine: server if it has an NVIDIA GPU, else laptop.
-  if nvidia-smi -L >/dev/null 2>&1; then m=server; else m=local; fi
+  git -C "$WS" remote set-url origin /upstream
+  git -C "$WS" remote set-url --push origin DISABLED
+  # Instructions for this machine: server if it has an NVIDIA GPU; else the laptop, where a
+  # local-only project also runs its experiments.
+  if nvidia-smi -L >/dev/null 2>&1; then m=server
+  elif [ $LOCAL_ONLY = yes ]; then m=local-only
+  else m=local; fi
   echo "@.devcontainer/claude/$m.md" > "$WS/CLAUDE.local.md"
   echo "Made $WS ($m machine)"
 fi
